@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: planning-poker-server
+    runtime: docker
+    rootDir: planning_poker_app/server
+    healthCheckPath: /health
+    envVars:
+      - key: SESSION_RETENTION_HOURS
+        value: "24"
+      - key: PERSISTENCE_FILE
+        value: /var/data/sessions.json
