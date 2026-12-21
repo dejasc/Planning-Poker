@@ -30,34 +30,40 @@ class VoteChoiceChip extends StatelessWidget {
         ? playingCardColors.onSurface
         : themeColors.onSurface;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-      child: Transform.scale(
-        scale: 1.35,
-        child: SizedBox(
-          width: boxWidth,
-          child: AspectRatio(
-            aspectRatio: 1,
-            child: Opacity(
-              opacity: enabled ? 1 : 0.45,
-              child: Material(
-                color: backgroundColor,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: border,
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: enabled ? onTap : null,
-                  customBorder: RoundedRectangleBorder(
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      selected: selected,
+      label: 'Vote $value',
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        child: Transform.scale(
+          scale: 1.35,
+          child: SizedBox(
+            width: boxWidth,
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: Opacity(
+                opacity: enabled ? 1 : 0.45,
+                child: Material(
+                  color: backgroundColor,
+                  shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                     side: border,
                   ),
-                  child: Center(
-                    child: Text(
-                      value,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: textColor),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: enabled ? onTap : null,
+                    customBorder: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      side: border,
+                    ),
+                    child: Center(
+                      child: Text(
+                        value,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: textColor),
+                      ),
                     ),
                   ),
                 ),

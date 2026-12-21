@@ -303,7 +303,7 @@ class _VotingCardState extends State<_VotingCard> {
               )
             else
               Wrap(
-                spacing: 10,
+                spacing: 15,
                 runSpacing: 10,
                 children: widget.activeDeck.map((String cardValue) {
                   final bool canVote = voting && !revealed;
