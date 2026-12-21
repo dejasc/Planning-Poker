@@ -163,7 +163,7 @@ class _PlanningPokerHomeState extends State<PlanningPokerHome> {
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(20),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1000),
+                constraints: const BoxConstraints(maxWidth: 1200),
                 child: _isInSession
                     ? Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,

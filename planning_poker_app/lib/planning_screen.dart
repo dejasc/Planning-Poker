@@ -274,53 +274,32 @@ class _VotingCardState extends State<_VotingCard> {
             Text('Status: ${session.status.toUpperCase()}'),
             const SizedBox(height: 16),
             if (useDeckStyle)
-              SizedBox(
-                width: double.infinity,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      for (
-                        int index = 0;
-                        index < widget.activeDeck.length;
-                        index++
-                      )
-                        Padding(
-                          padding: EdgeInsets.only(
-                            right: index == widget.activeDeck.length - 1
-                                ? 0
-                                : session.deck == 'tshirt'
-                                ? 0
-                                : 10,
+              Wrap(
+                spacing: session.deck == 'tshirt' ? 0 : 10,
+                runSpacing: 10,
+                children: <Widget>[
+                  for (int index = 0; index < widget.activeDeck.length; index++)
+                    session.deck == 'tshirt'
+                        ? TShirtCard(
+                            value: widget.activeDeck[index],
+                            selected: widget.myVote == widget.activeDeck[index],
+                            enabled: voting && !revealed,
+                            onTap: () => widget.client.submitVote(
+                              widget.activeDeck[index],
+                            ),
+                          )
+                        : PlayingCard(
+                            value: widget.activeDeck[index],
+                            suit:
+                                _suitByValue[widget.activeDeck[index]] ??
+                                _suits.first,
+                            selected: widget.myVote == widget.activeDeck[index],
+                            enabled: voting && !revealed,
+                            onTap: () => widget.client.submitVote(
+                              widget.activeDeck[index],
+                            ),
                           ),
-                          child: session.deck == 'tshirt'
-                              ? TShirtCard(
-                                  value: widget.activeDeck[index],
-                                  selected:
-                                      widget.myVote == widget.activeDeck[index],
-                                  enabled: voting && !revealed,
-                                  onTap: () => widget.client.submitVote(
-                                    widget.activeDeck[index],
-                                  ),
-                                )
-                              : PlayingCard(
-                                  value: widget.activeDeck[index],
-                                  suit:
-                                      _suitByValue[widget.activeDeck[index]] ??
-                                      _suits.first,
-                                  selected:
-                                      widget.myVote == widget.activeDeck[index],
-                                  enabled: voting && !revealed,
-                                  onTap: () => widget.client.submitVote(
-                                    widget.activeDeck[index],
-                                  ),
-                                ),
-                        ),
-                    ],
-                  ),
-                ),
+                ],
               )
             else
               Wrap(
