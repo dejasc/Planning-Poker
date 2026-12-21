@@ -1,31 +1,31 @@
 import 'dart:async';
 
-import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:planning_poker_app/models.dart';
 import 'package:planning_poker_app/planning_poker_client.dart';
-
-const List<String> fibonacciDeck = <String>[
-  '0',
-  '1',
-  '2',
-  '3',
-  '5',
-  '8',
-  '13',
-  '21',
-  '?',
-];
-const List<String> tshirtDeck = <String>['XS', 'S', 'M', 'L', 'XL', 'XXL', '?'];
+import 'package:planning_poker_app/planning_screen.dart';
+import 'package:planning_poker_app/widgets/settings_button.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class PlanningPokerHome extends StatefulWidget {
-  const PlanningPokerHome({super.key});
+  const PlanningPokerHome({
+    required this.isDarkMode,
+    required this.onDarkModeChanged,
+    super.key,
+  });
+
+  final bool isDarkMode;
+  final ValueChanged<bool> onDarkModeChanged;
 
   @override
   State<PlanningPokerHome> createState() => _PlanningPokerHomeState();
 }
 
 class _PlanningPokerHomeState extends State<PlanningPokerHome> {
+  static const String _playingCardStylePreference =
+      'playing_card_style_enabled';
+  static const String _tshirtStylePreference = 'tshirt_style_enabled';
+
   final TextEditingController _displayNameController = TextEditingController();
   final TextEditingController _sessionTitleController = TextEditingController(
     text: 'Sprint Planning',
@@ -39,12 +39,47 @@ class _PlanningPokerHomeState extends State<PlanningPokerHome> {
   String? _error;
   String _deck = 'fibonacci';
   bool _busy = false;
+  bool _usePlayingCardStyle = true;
+  bool _useTShirtStyle = true;
 
   @override
   void initState() {
     super.initState();
     _client.addListener(_onClientEvent);
     unawaited(_client.loadResumeData());
+    unawaited(_loadSettings());
+  }
+
+  Future<void> _loadSettings() async {
+    final SharedPreferences preferences = await SharedPreferences.getInstance();
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _usePlayingCardStyle =
+          preferences.getBool(_playingCardStylePreference) ?? true;
+      _useTShirtStyle = preferences.getBool(_tshirtStylePreference) ?? true;
+    });
+  }
+
+  void _setPlayingCardStyle(bool value) {
+    setState(() => _usePlayingCardStyle = value);
+    unawaited(_savePlayingCardStyle(value));
+  }
+
+  Future<void> _savePlayingCardStyle(bool value) async {
+    final SharedPreferences preferences = await SharedPreferences.getInstance();
+    await preferences.setBool(_playingCardStylePreference, value);
+  }
+
+  void _setTShirtStyle(bool value) {
+    setState(() => _useTShirtStyle = value);
+    unawaited(_saveTShirtStyle(value));
+  }
+
+  Future<void> _saveTShirtStyle(bool value) async {
+    final SharedPreferences preferences = await SharedPreferences.getInstance();
+    await preferences.setBool(_tshirtStylePreference, value);
   }
 
   @override
@@ -67,14 +102,15 @@ class _PlanningPokerHomeState extends State<PlanningPokerHome> {
   }
 
   bool get _isInSession => _session != null && _participantId != null;
-  bool get _isHost => _session != null && _participantId == _session!.hostId;
 
-  String? get _myVote => _session?.participants
-      .firstWhereOrNull((ParticipantView p) => p.id == _participantId)
-      ?.vote;
-
-  List<String> get _activeDeck =>
-      _session?.deck == 'tshirt' ? tshirtDeck : fibonacciDeck;
+  void _leaveSession() {
+    _client.disconnect();
+    unawaited(_client.clearResumeState());
+    setState(() {
+      _session = null;
+      _participantId = null;
+    });
+  }
 
   Future<void> _createSession() async {
     final String displayName = _displayNameController.text.trim();
@@ -105,7 +141,21 @@ class _PlanningPokerHomeState extends State<PlanningPokerHome> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Planning Poker')),
+      appBar: AppBar(
+        title: const Text('Planning Poker'),
+        actions: <Widget>[
+          SettingsButton(
+            isDarkMode: widget.isDarkMode,
+            onDarkModeChanged: widget.onDarkModeChanged,
+            usePlayingCardStyle: _usePlayingCardStyle,
+            onPlayingCardStyleChanged: _setPlayingCardStyle,
+            useTShirtStyle: _useTShirtStyle,
+            onTShirtStyleChanged: _setTShirtStyle,
+            showPlayingCardStyle: !_isInSession || _session?.deck != 'tshirt',
+            showTShirtStyle: !_isInSession || _session?.deck == 'tshirt',
+          ),
+        ],
+      ),
       body: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
           final bool wide = constraints.maxWidth >= 920;
@@ -113,9 +163,25 @@ class _PlanningPokerHomeState extends State<PlanningPokerHome> {
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(20),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1000),
+                constraints: const BoxConstraints(maxWidth: 1200),
                 child: _isInSession
-                    ? _buildSessionView(context, wide)
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          PlanningScreen(
+                            session: _session!,
+                            participantId: _participantId!,
+                            client: _client,
+                            usePlayingCardStyle: _usePlayingCardStyle,
+                            useTShirtStyle: _useTShirtStyle,
+                            onLeave: _leaveSession,
+                          ),
+                          if (_error != null) ...<Widget>[
+                            const SizedBox(height: 12),
+                            _ErrorText(message: _error!),
+                          ],
+                        ],
+                      )
                     : _buildEntryView(context, wide),
               ),
             ),
@@ -214,84 +280,6 @@ class _PlanningPokerHomeState extends State<PlanningPokerHome> {
       ],
     );
   }
-
-  // ── Session view ────────────────────────────────────────────────────────────
-
-  Widget _buildSessionView(BuildContext context, bool wide) {
-    final SessionView session = _session!;
-    final bool revealed = session.status == 'revealed';
-    final bool voting = session.status == 'voting';
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: Text(
-                session.title,
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-            ),
-            TextButton(
-              onPressed: () {
-                _client.disconnect();
-                unawaited(_client.clearResumeState());
-                setState(() {
-                  _session = null;
-                  _participantId = null;
-                });
-              },
-              child: const Text('Leave'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        if (wide)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              SizedBox(
-                width: 320,
-                child: _ParticipantsCard(session: session, revealed: revealed),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _VotingCard(
-                  session: session,
-                  revealed: revealed,
-                  voting: voting,
-                  activeDeck: _activeDeck,
-                  myVote: _myVote,
-                  isHost: _isHost,
-                  client: _client,
-                ),
-              ),
-            ],
-          )
-        else
-          Column(
-            children: <Widget>[
-              _ParticipantsCard(session: session, revealed: revealed),
-              const SizedBox(height: 16),
-              _VotingCard(
-                session: session,
-                revealed: revealed,
-                voting: voting,
-                activeDeck: _activeDeck,
-                myVote: _myVote,
-                isHost: _isHost,
-                client: _client,
-              ),
-            ],
-          ),
-        if (_error != null) ...<Widget>[
-          const SizedBox(height: 12),
-          _ErrorText(message: _error!),
-        ],
-      ],
-    );
-  }
 }
 
 // ── Shared small widgets ──────────────────────────────────────────────────────
@@ -333,216 +321,6 @@ class _ConnectionCard extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _ParticipantsCard extends StatelessWidget {
-  const _ParticipantsCard({required this.session, required this.revealed});
-
-  final SessionView session;
-  final bool revealed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text('Participants', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 12),
-            ...session.participants.map((ParticipantView participant) {
-              final String voteLabel = revealed
-                  ? (participant.vote ?? '-')
-                  : (participant.hasVoted ? 'Voted' : 'Waiting');
-              final String role = participant.isHost ? 'Host' : 'Participant';
-              return ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(participant.isHost ? Icons.shield : Icons.person),
-                title: Text(participant.name),
-                subtitle: Text(
-                  participant.connected ? role : '$role (offline)',
-                ),
-                trailing: Text(voteLabel),
-              );
-            }),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _VotingCard extends StatelessWidget {
-  const _VotingCard({
-    required this.session,
-    required this.revealed,
-    required this.voting,
-    required this.activeDeck,
-    required this.myVote,
-    required this.isHost,
-    required this.client,
-  });
-
-  final SessionView session;
-  final bool revealed;
-  final bool voting;
-  final List<String> activeDeck;
-  final String? myVote;
-  final bool isHost;
-  final PlanningPokerClient client;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text('Voting', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 8),
-            Text('Deck: ${session.deck == 'tshirt' ? 'T-Shirt' : 'Fibonacci'}'),
-            Text('Session code: ${session.code}'),
-            Text('Status: ${session.status.toUpperCase()}'),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: activeDeck.map((String cardValue) {
-                return ChoiceChip(
-                  label: Text(cardValue),
-                  selected: myVote == cardValue,
-                  onSelected: (!voting || revealed)
-                      ? null
-                      : (_) => client.submitVote(cardValue),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              myVote == null
-                  ? 'Your vote: not submitted'
-                  : 'Your vote: $myVote',
-              style: Theme.of(context).textTheme.bodyLarge,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Votes submitted: '
-              '${session.participants.where((ParticipantView p) => p.hasVoted).length}'
-              '/${session.participants.length}',
-            ),
-            const SizedBox(height: 16),
-            if (isHost)
-              _HostControls(
-                session: session,
-                voting: voting,
-                revealed: revealed,
-                client: client,
-              )
-            else
-              Text(
-                revealed
-                    ? 'Waiting for host to reset round.'
-                    : 'Only host can reveal votes.',
-              ),
-            if (revealed) ...<Widget>[
-              const SizedBox(height: 20),
-              _ResultsSummary(participants: session.participants),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _HostControls extends StatelessWidget {
-  const _HostControls({
-    required this.session,
-    required this.voting,
-    required this.revealed,
-    required this.client,
-  });
-
-  final SessionView session;
-  final bool voting;
-  final bool revealed;
-  final PlanningPokerClient client;
-
-  @override
-  Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: <Widget>[
-        OutlinedButton(
-          onPressed: session.status == 'waiting' ? client.startVoting : null,
-          child: const Text('Start Voting'),
-        ),
-        FilledButton(
-          onPressed: voting ? client.revealVotes : null,
-          child: const Text('Reveal Votes'),
-        ),
-        FilledButton.tonal(
-          onPressed: revealed ? client.resetRound : null,
-          child: const Text('Reset Round'),
-        ),
-        TextButton(
-          onPressed: client.endSession,
-          child: const Text('End Session'),
-        ),
-      ],
-    );
-  }
-}
-
-class _ResultsSummary extends StatelessWidget {
-  const _ResultsSummary({required this.participants});
-
-  final List<ParticipantView> participants;
-
-  @override
-  Widget build(BuildContext context) {
-    final Map<String, int> grouped = <String, int>{};
-    for (final ParticipantView participant in participants) {
-      final String vote = participant.vote ?? '-';
-      grouped[vote] = (grouped[vote] ?? 0) + 1;
-    }
-    final List<MapEntry<String, int>> entries = grouped.entries.toList()
-      ..sort(
-        (MapEntry<String, int> a, MapEntry<String, int> b) =>
-            b.value.compareTo(a.value),
-      );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text('Results', style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 10),
-        ...entries.map((MapEntry<String, int> entry) {
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              children: <Widget>[
-                SizedBox(width: 80, child: Text(entry.key)),
-                Expanded(
-                  child: LinearProgressIndicator(
-                    value: participants.isEmpty
-                        ? 0
-                        : entry.value / participants.length,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text('${entry.value}'),
-              ],
-            ),
-          );
-        }),
-      ],
     );
   }
 }

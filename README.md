@@ -1,1 +1,1 @@
-Planning Poker is an application used for anomalously voting on story points. 
+Planning Poker is an application used for anonymously voting on story points.
